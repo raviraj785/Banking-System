@@ -8,8 +8,9 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://localhost:8080',
-        changeOrigin: true,
+        target: process.env.BANKING_DEV_API_ORIGIN || 'http://127.0.0.1:8080',
+        // Preserve the browser-facing host for local same-origin API requests.
+        changeOrigin: false,
       }
     }
   }

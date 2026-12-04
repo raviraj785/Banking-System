@@ -18,6 +18,28 @@ import java.util.Optional;
 
 @Repository
 public interface TransactionRepository extends JpaRepository<Transaction, Long> {
+
+    @Query("""
+            select t from Transaction t
+            where (t.sourceAccount.id = :account or t.destinationAccount.id = :account)
+            and t.createdAt < :end and t.status = com.sbibank.enterprise.model.TransactionStatus.SUCCESS
+            order by t.createdAt desc, t.id desc
+            """)
+    List<Transaction> findLatestBefore(@Param("account") Long accountId,
+            @Param("end") java.time.LocalDateTime end, Pageable pageable);
+    @Query("""
+            select coalesce(sum(t.amount), 0) from Transaction t
+            where t.sourceAccount.id = :accountId and t.type in (
+                com.sbibank.enterprise.model.TransactionType.INTERNAL,
+                com.sbibank.enterprise.model.TransactionType.IMPS,
+                com.sbibank.enterprise.model.TransactionType.NEFT,
+                com.sbibank.enterprise.model.TransactionType.RTGS
+            ) and t.status = com.sbibank.enterprise.model.TransactionStatus.SUCCESS
+            and t.createdAt >= :start and t.createdAt < :end
+            """)
+    java.math.BigDecimal sumOutgoingTransfers(@Param("accountId") Long accountId,
+            @Param("start") java.time.LocalDateTime start, @Param("end") java.time.LocalDateTime end);
+
     Optional<Transaction> findByTransactionId(String transactionId);
     Optional<Transaction> findByReferenceNumber(String referenceNumber);
 
@@ -28,7 +50,7 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
     List<Transaction> findByCustomerIdRecent(@Param("customerId") Long customerId, Pageable pageable);
 
     @Query("SELECT t FROM Transaction t WHERE (t.sourceAccount.id = :accountId OR t.destinationAccount.id = :accountId) " +
-           "AND t.createdAt BETWEEN :startDate AND :endDate ORDER BY t.createdAt ASC")
+           "AND t.createdAt >= :startDate AND t.createdAt < :endDate ORDER BY t.createdAt ASC")
     List<Transaction> findStatementTransactions(@Param("accountId") Long accountId,
                                                 @Param("startDate") LocalDateTime startDate,
                                                 @Param("endDate") LocalDateTime endDate);

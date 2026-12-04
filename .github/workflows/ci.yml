@@ -1,0 +1,73 @@
+name: Banking release checks
+on:
+  pull_request:
+  push:
+    branches: [main, "release/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: alder_ci
+          POSTGRES_USER: alder_ci
+          POSTGRES_PASSWORD: ci-ephemeral-password
+        options: >-
+          --health-cmd "pg_isready -U alder_ci -d alder_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+        ports: ["5432:5432"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Test H2 and PostgreSQL
+        env:
+          POSTGRES_TEST_JDBC_URL: jdbc:postgresql://localhost:5432/alder_ci
+          POSTGRES_TEST_USERNAME: alder_ci
+          POSTGRES_TEST_PASSWORD: ci-ephemeral-password
+        run: mvn -B -ntp -f backend/pom.xml verify
+      - name: Build the backend container
+        run: docker build -t alder-api backend
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Check frontend types, build, lint, and dependencies
+        working-directory: frontend
+        run: |
+          npm test
+          npm run lint
+          npm run build
+          npm audit --audit-level=high
+      - name: Chromium desktop and mobile smoke test
+        run: |
+          jwt_secret="$(openssl rand -base64 48)"
+          echo "::add-mask::$jwt_secret"
+          docker run -d --rm --name alder-api -p 8080:8080 -e JWT_SECRET="$jwt_secret" alder-api
+          trap 'docker rm -f alder-api >/dev/null 2>&1 || true' EXIT
+          curl --retry 40 --retry-all-errors --retry-delay 2 --fail --silent http://localhost:8080/api/actuator/health
+          cd frontend
+          npx playwright install --with-deps chromium
+          npx playwright test
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scan dependencies
+        uses: google/osv-scanner-action/osv-scanner-action@v2.3.3
+        with:
+          scan-args: |-
+            --recursive
+            backend

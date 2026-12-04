@@ -68,7 +68,7 @@ public class StatementDtos {
     }
 
     public static class StatementResponse {
-        private String bankName = "State Bank of India";
+        private String bankName = "Alder Banking Simulator";
         private String branchName;
         private String ifscCode;
         private String accountNumber;

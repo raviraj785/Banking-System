@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { useCallback, createContext, useContext, useState, useEffect } from 'react';
 import { bankingApi } from '../services/api';
+import { useAuth } from './AuthContext';
 
 export interface Toast {
   id: string;
@@ -19,11 +20,12 @@ interface NotificationContextType {
 const NotificationContext = createContext<NotificationContextType | undefined>(undefined);
 
 export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { isAuthenticated } = useAuth();
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [unreadCount, setUnreadCount] = useState<number>(0);
 
   const showToast = (type: 'success' | 'error' | 'info' | 'warning', message: string, title?: string) => {
-    const id = Math.random().toString(36).substring(2, 9);
+    const id = crypto.randomUUID();
     setToasts((prev) => [...prev, { id, type, message, title }]);
 
     setTimeout(() => {
@@ -35,23 +37,22 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
-  const refreshUnreadCount = async () => {
-    const token = localStorage.getItem('sbi_access_token');
-    if (token) {
+  const refreshUnreadCount = useCallback(async () => {
+    if (isAuthenticated) {
       try {
         const res = await bankingApi.getUnreadCount();
         setUnreadCount(res.data.unreadCount);
-      } catch (err) {
+      } catch {
         // Silently ignore
       }
     }
-  };
+  }, [isAuthenticated]);
 
   useEffect(() => {
-    refreshUnreadCount();
+    void Promise.resolve().then(refreshUnreadCount);
     const interval = setInterval(refreshUnreadCount, 30000); // 30s poll
     return () => clearInterval(interval);
-  }, []);
+  }, [refreshUnreadCount]);
 
   return (
     <NotificationContext.Provider
@@ -59,7 +60,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         toasts,
         showToast,
         removeToast,
-        unreadCount,
+        unreadCount: isAuthenticated ? unreadCount : 0,
         refreshUnreadCount,
       }}
     >
@@ -69,6 +70,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       <div className="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-md w-full pointer-events-none">
         {toasts.map((toast) => (
           <div
+            role={toast.type === "error" ? "alert" : "status"}
             key={toast.id}
             className={`pointer-events-auto p-4 rounded-xl shadow-lg border backdrop-blur-md transition-all duration-300 transform translate-y-0 flex items-start gap-3 ${
               toast.type === 'success'

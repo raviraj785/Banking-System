@@ -12,7 +12,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.security.SecureRandom;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -27,7 +26,6 @@ public class BillPaymentService {
     private final AuditService auditService;
     private final NotificationService notificationService;
 
-    private final SecureRandom random = new SecureRandom();
 
     public BillPaymentService(
             BillPaymentRepository billPaymentRepository,
@@ -79,9 +77,9 @@ public class BillPaymentService {
         accountRepository.save(account);
 
         // Create transaction
-        String transactionId = "TXN" + System.currentTimeMillis() + (1000 + random.nextInt(9000));
-        String utrNumber = "UTR" + (1000000000L + (long)(random.nextDouble() * 9000000000L));
-        String bbpsRef = "BBPS" + (1000000000L + (long)(random.nextDouble() * 9000000000L));
+        String transactionId = java.util.UUID.randomUUID().toString().replace("-", "");
+        String utrNumber = java.util.UUID.randomUUID().toString().replace("-", "");
+        String bbpsRef = java.util.UUID.randomUUID().toString().replace("-", "");
 
         Transaction txn = new Transaction();
         txn.setTransactionId(transactionId);
@@ -96,10 +94,12 @@ public class BillPaymentService {
         txn = transactionRepository.save(txn);
 
         // Create BillPayment record
-        BillCategory billCategory = BillCategory.ELECTRICITY;
+        BillCategory billCategory;
         try {
-            billCategory = BillCategory.valueOf(request.getCategory().toUpperCase());
-        } catch (IllegalArgumentException ignored) {}
+            billCategory = BillCategory.valueOf(request.getCategory());
+        } catch (IllegalArgumentException ex) {
+            throw new BankingException("INVALID_CATEGORY", "Choose a supported simulated bill category.");
+        }
 
         BillPayment payment = new BillPayment(
                 customer,
@@ -115,8 +115,8 @@ public class BillPaymentService {
 
         // Audit & Notification
         auditService.log(username, "BILL_PAYMENT", "Paid ₹" + amount + " for " + request.getCategory() + " (" + request.getBillerName() + ") Ref: " + bbpsRef, ipAddress, "SUCCESS");
-        notificationService.createNotification(user, "Bill Payment Successful",
-                String.format("₹%.2f debited for %s payment to %s. BBPS Ref: %s", amount, request.getCategory(), request.getBillerName(), bbpsRef),
+        notificationService.createNotification(user, "Simulated Bill Payment Successful",
+                String.format("₹%.2f debited for %s payment to %s. Simulation reference: %s", amount, request.getCategory(), request.getBillerName(), bbpsRef),
                 NotificationType.BILL_PAY);
 
         return mapToDto(payment);

@@ -56,29 +56,31 @@ public class StatementService {
         User user = userRepository.findByUsername(username)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found: " + username));
 
-        Customer customer = customerRepository.findByUser(user).orElse(null);
-        if (customer != null && !account.getCustomer().getId().equals(customer.getId())) {
+        Customer customer = customerRepository.findByUser(user)
+                .orElseThrow(() -> new UnauthorizedOperationException("A customer account is required."));
+        if (!account.getCustomer().getId().equals(customer.getId())) {
             throw new UnauthorizedOperationException("Unauthorized to view statement for account: " + request.getAccountNumber());
         }
 
-        LocalDate startDate = request.getStartDate() != null ? request.getStartDate() : LocalDate.now().minusMonths(1);
-        LocalDate endDate = request.getEndDate() != null ? request.getEndDate() : LocalDate.now();
+        LocalDate startDate = request.getStartDate() != null ? request.getStartDate() : LocalDate.now(java.time.ZoneOffset.UTC).minusMonths(1);
+        LocalDate endDate = request.getEndDate() != null ? request.getEndDate() : LocalDate.now(java.time.ZoneOffset.UTC);
 
         LocalDateTime startDateTime = startDate.atStartOfDay();
-        LocalDateTime endDateTime = endDate.atTime(23, 59, 59);
+        if (endDate.isBefore(startDate) || endDate.isAfter(LocalDate.now(java.time.ZoneOffset.UTC)) || endDate.isAfter(startDate.plusYears(1))) {
+            throw new com.sbibank.enterprise.exception.BankingException("INVALID_DATES", "Select a past or current period of at most one year.");
+        }
+        LocalDateTime endDateTime = endDate.plusDays(1).atStartOfDay();
 
         List<Transaction> txns = transactionRepository.findStatementTransactions(account.getId(), startDateTime, endDateTime);
 
         StatementDtos.StatementResponse response = new StatementDtos.StatementResponse();
-        response.setBankName("STATE BANK OF INDIA");
+        response.setBankName("ALDER BANKING SIMULATOR");
         response.setBranchName(account.getBranchName());
         response.setIfscCode(account.getIfscCode());
         response.setAccountNumber(account.getAccountNumber());
         response.setAccountType(account.getAccountType().name());
         response.setCustomerName(account.getCustomer().getFirstName() + " " + account.getCustomer().getLastName());
         response.setCustomerCif(account.getCustomer().getCustomerId());
-        response.setPanNumber(account.getCustomer().getPanNumber());
-        response.setCustomerAddress(account.getCustomer().getAddress() + ", " + account.getCustomer().getCity());
         response.setStartDate(startDate);
         response.setEndDate(endDate);
 
@@ -106,10 +108,14 @@ public class StatementService {
             ));
         }
 
-        response.setClosingBalance(account.getBalance());
-        // Opening balance = Closing - credits + debits (approximate for period)
-        BigDecimal opening = account.getBalance().subtract(totalCredits).add(totalDebits);
-        response.setOpeningBalance(opening.compareTo(BigDecimal.ZERO) < 0 ? BigDecimal.ZERO : opening);
+        BigDecimal closing = transactionRepository.findLatestBefore(account.getId(), endDateTime,
+                        org.springframework.data.domain.PageRequest.of(0, 1)).stream()
+                .findFirst().map(transaction -> transaction.getDestinationAccount() != null
+                        && transaction.getDestinationAccount().getId().equals(account.getId())
+                        ? transaction.getDestinationBalanceAfter() : transaction.getSourceBalanceAfter())
+                .orElse(BigDecimal.ZERO);
+        response.setClosingBalance(closing);
+        response.setOpeningBalance(closing.subtract(totalCredits).add(totalDebits));
         response.setTotalDebits(totalDebits);
         response.setTotalCredits(totalCredits);
         response.setTransactions(items);
@@ -136,11 +142,11 @@ public class StatementService {
             Font tableCellFont = FontFactory.getFont(FontFactory.HELVETICA, 8, Color.BLACK);
 
             // Header
-            Paragraph title = new Paragraph("STATE BANK OF INDIA", titleFont);
+            Paragraph title = new Paragraph("ALDER BANKING SIMULATOR", titleFont);
             title.setAlignment(Element.ALIGN_CENTER);
             document.add(title);
 
-            Paragraph subtitle = new Paragraph("OFFICIAL ACCOUNT STATEMENT", subtitleFont);
+            Paragraph subtitle = new Paragraph("SIMULATED ACCOUNT STATEMENT", subtitleFont);
             subtitle.setAlignment(Element.ALIGN_CENTER);
             subtitle.setSpacingAfter(15);
             document.add(subtitle);
@@ -199,7 +205,7 @@ public class StatementService {
 
             document.add(txnTable);
 
-            Paragraph footer = new Paragraph("\nThis is a computer-generated bank statement and requires no physical signature.\nState Bank of India - The Banker to Every Indian.", normalFont);
+            Paragraph footer = new Paragraph("\nThis is a computer-generated bank statement and requires no physical signature.\nEducational banking simulator. No real bank affiliation or real-money transactions.", normalFont);
             footer.setAlignment(Element.ALIGN_CENTER);
             document.add(footer);
 
@@ -212,12 +218,13 @@ public class StatementService {
 
     public String generateCsvStatement(StatementDtos.StatementResponse statement) {
         StringBuilder sb = new StringBuilder();
-        sb.append("STATE BANK OF INDIA - ACCOUNT STATEMENT\n");
-        sb.append("Account Number:,").append(statement.getAccountNumber()).append("\n");
-        sb.append("Customer Name:,").append(statement.getCustomerName()).append("\n");
-        sb.append("CIF:,").append(statement.getCustomerCif()).append("\n");
-        sb.append("Branch:,").append(statement.getBranchName()).append("\n");
-        sb.append("IFSC:,").append(statement.getIfscCode()).append("\n");
+        sb.append("ALDER BANKING SIMULATOR - ACCOUNT STATEMENT\n");
+        sb.append("Educational banking simulator. No real bank affiliation or real-money transactions.\n");
+        sb.append("Account Number:,").append(csvCell(statement.getAccountNumber())).append("\n");
+        sb.append("Customer Name:,").append(csvCell(statement.getCustomerName())).append("\n");
+        sb.append("CIF:,").append(csvCell(statement.getCustomerCif())).append("\n");
+        sb.append("Branch:,").append(csvCell(statement.getBranchName())).append("\n");
+        sb.append("IFSC:,").append(csvCell(statement.getIfscCode())).append("\n");
         sb.append("Period:,").append(statement.getStartDate()).append(" to ").append(statement.getEndDate()).append("\n");
         sb.append("Opening Balance:,").append(statement.getOpeningBalance()).append("\n");
         sb.append("Closing Balance:,").append(statement.getClosingBalance()).append("\n\n");
@@ -227,13 +234,22 @@ public class StatementService {
             sb.append("\"").append(item.getDate().format(DATE_FORMATTER)).append("\",");
             sb.append("\"").append(item.getTransactionId()).append("\",");
             sb.append("\"").append(item.getReferenceNumber()).append("\",");
-            sb.append("\"").append(item.getDescription().replace("\"", "\"\"")).append("\",");
+            sb.append(csvCell(item.getDescription())).append(",");
             sb.append(item.getDebit() != null ? item.getDebit() : "").append(",");
             sb.append(item.getCredit() != null ? item.getCredit() : "").append(",");
             sb.append(item.getBalance()).append("\n");
         }
 
         return sb.toString();
+    }
+
+    private String csvCell(String value) {
+        String text = value == null ? "" : value;
+        String trimmed = text.stripLeading();
+        if (!trimmed.isEmpty() && "=+-@".indexOf(trimmed.charAt(0)) >= 0) {
+            text = "'" + text;
+        }
+        return "\"" + text.replace("\"", "\"\"") + "\"";
     }
 
     private PdfPCell createCell(String text, Font font, Color bgColor) {

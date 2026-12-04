@@ -1,6 +1,6 @@
 package com.sbibank.enterprise.service;
 
-import com.sbibank.enterprise.config.JwtTokenProvider;
+
 import com.sbibank.enterprise.dto.AccountDtos;
 import com.sbibank.enterprise.dto.AuthDtos;
 import com.sbibank.enterprise.exception.BankingException;
@@ -12,7 +12,6 @@ import com.sbibank.enterprise.repository.EmployeeRepository;
 import com.sbibank.enterprise.repository.UserRepository;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,8 +31,9 @@ public class AuthService {
     private final CustomerRepository customerRepository;
     private final EmployeeRepository employeeRepository;
     private final AccountRepository accountRepository;
+    private final com.sbibank.enterprise.repository.CardRepository cards;
     private final PasswordEncoder passwordEncoder;
-    private final JwtTokenProvider tokenProvider;
+    private final AuthSessionService sessions;
     private final AuthenticationManager authenticationManager;
     private final AuditService auditService;
     private final NotificationService notificationService;
@@ -45,8 +45,9 @@ public class AuthService {
             CustomerRepository customerRepository,
             EmployeeRepository employeeRepository,
             AccountRepository accountRepository,
+            com.sbibank.enterprise.repository.CardRepository cards,
             PasswordEncoder passwordEncoder,
-            JwtTokenProvider tokenProvider,
+            AuthSessionService sessions,
             AuthenticationManager authenticationManager,
             AuditService auditService,
             NotificationService notificationService) {
@@ -54,8 +55,9 @@ public class AuthService {
         this.customerRepository = customerRepository;
         this.employeeRepository = employeeRepository;
         this.accountRepository = accountRepository;
+        this.cards = cards;
         this.passwordEncoder = passwordEncoder;
-        this.tokenProvider = tokenProvider;
+        this.sessions = sessions;
         this.authenticationManager = authenticationManager;
         this.auditService = auditService;
         this.notificationService = notificationService;
@@ -78,31 +80,20 @@ public class AuthService {
                 request.getUsername(),
                 request.getEmail(),
                 request.getPhone(),
-                passwordEncoder.encode(request.getPassword()),
+                encodePassword(request.getPassword()),
                 Role.ROLE_CUSTOMER
         );
         user = userRepository.save(user);
 
         // 2. Generate Customer CIF ID (e.g. CIF + 8 digits)
         String customerCif = "CIF" + (10000000 + random.nextInt(90000000));
-        String maskedAadhaar = "XXXX-XXXX-" + request.getAadhaarNumber().substring(8);
 
         Customer customer = new Customer();
         customer.setUser(user);
         customer.setCustomerId(customerCif);
         customer.setFirstName(request.getFirstName());
         customer.setLastName(request.getLastName());
-        customer.setDateOfBirth(request.getDateOfBirth());
-        customer.setGender(request.getGender());
-        customer.setPanNumber(request.getPanNumber().toUpperCase());
-        customer.setAadhaarMasked(maskedAadhaar);
-        customer.setAddress(request.getAddress());
-        customer.setCity(request.getCity());
-        customer.setState(request.getState());
-        customer.setPostalCode(request.getPostalCode());
-        customer.setOccupation(request.getOccupation());
-        customer.setAnnualIncome(request.getAnnualIncome());
-        customer.setKycStatus("VERIFIED");
+        customer.setKycStatus("PENDING");
         customer = customerRepository.save(customer);
 
         // 3. Create initial Savings Account (11 digits e.g. 38 + 9 digits)
@@ -113,31 +104,30 @@ public class AuthService {
                 customer,
                 accountNumber,
                 accType,
-                request.getInitialDeposit() != null ? request.getInitialDeposit() : new BigDecimal("1000.00"),
-                request.getBranchIfsc() != null ? request.getBranchIfsc() : "SBIN0001234",
-                "SBI Main Branch"
+                BigDecimal.ZERO,
+                "ALDR0000001",
+                "Alder Simulation Branch"
         );
         account = accountRepository.save(account);
+        String simulatedCardNumber = "SIM-" + accountNumber.substring(accountNumber.length() - 4);
+        String expiry = java.time.YearMonth.now().plusYears(3)
+                .format(java.time.format.DateTimeFormatter.ofPattern("MM/yy"));
+        cards.save(new Card(account, simulatedCardNumber, customer.getFirstName() + " " + customer.getLastName(),
+                CardType.DEBIT, CardNetwork.RUPAY, expiry));
 
         // Audit & Notification
         auditService.log(user.getUsername(), "REGISTER", "New customer registered with CIF: " + customerCif + ", Account: " + accountNumber, ipAddress, "SUCCESS");
-        notificationService.createNotification(user, "Welcome to SBI Enterprise Banking",
+        notificationService.createNotification(user, "Welcome to Alder Banking",
                 "Your account " + accountNumber + " (CIF: " + customerCif + ") has been opened successfully.",
                 NotificationType.ACCOUNT);
 
-        // Generate tokens
-        Map<String, Object> claims = new HashMap<>();
-        claims.put("cif", customerCif);
-        claims.put("name", customer.getFirstName() + " " + customer.getLastName());
-        String accessToken = tokenProvider.generateAccessToken(user.getUsername(), user.getRole().name(), claims);
-        String refreshToken = tokenProvider.generateRefreshToken(user.getUsername());
-
-        return buildAuthResponse(user, customer, accessToken, refreshToken);
+        var issued = sessions.open(user.getUsername());
+        return buildAuthResponse(user, customer, issued.accessToken(), issued.refreshToken());
     }
 
     @Transactional
     public AuthDtos.AuthResponse login(AuthDtos.LoginRequest request, String ipAddress) {
-        Authentication authentication = authenticationManager.authenticate(
+        authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(request.getUsername(), request.getPassword())
         );
 
@@ -150,40 +140,21 @@ public class AuthService {
 
         Customer customer = customerRepository.findByUser(user).orElse(null);
 
-        Map<String, Object> claims = new HashMap<>();
-        if (customer != null) {
-            claims.put("cif", customer.getCustomerId());
-            claims.put("name", customer.getFirstName() + " " + customer.getLastName());
-        }
-
-        String accessToken = tokenProvider.generateAccessToken(user.getUsername(), user.getRole().name(), claims);
-        String refreshToken = tokenProvider.generateRefreshToken(user.getUsername());
+        var issued = sessions.open(user.getUsername());
 
         auditService.log(user.getUsername(), "LOGIN", "Successful login from IP: " + ipAddress, ipAddress, "SUCCESS");
         notificationService.createNotification(user, "Security Alert: New Login",
                 "Successful login to your banking account on " + LocalDateTime.now(), NotificationType.SECURITY);
 
-        return buildAuthResponse(user, customer, accessToken, refreshToken);
+        return buildAuthResponse(user, customer, issued.accessToken(), issued.refreshToken());
     }
 
-    public AuthDtos.AuthResponse refreshToken(AuthDtos.RefreshTokenRequest request) {
-        if (!tokenProvider.validateToken(request.getRefreshToken())) {
-            throw new BankingException("INVALID_REFRESH_TOKEN", "Refresh token is invalid or expired.");
-        }
+    public AuthSessionService.Tokens refreshToken(AuthDtos.RefreshTokenRequest request) {
+        return sessions.rotate(request.getRefreshToken());
+    }
 
-        String username = tokenProvider.getUsernameFromToken(request.getRefreshToken());
-        User user = userRepository.findByUsername(username)
-                .orElseThrow(() -> new ResourceNotFoundException("User not found for token: " + username));
-
-        Customer customer = customerRepository.findByUser(user).orElse(null);
-        Map<String, Object> claims = new HashMap<>();
-        if (customer != null) {
-            claims.put("cif", customer.getCustomerId());
-            claims.put("name", customer.getFirstName() + " " + customer.getLastName());
-        }
-
-        String newAccessToken = tokenProvider.generateAccessToken(user.getUsername(), user.getRole().name(), claims);
-        return buildAuthResponse(user, customer, newAccessToken, request.getRefreshToken());
+    public void logout(String bearerToken) {
+        sessions.close(bearerToken.substring("Bearer ".length()));
     }
 
     @Transactional
@@ -196,7 +167,8 @@ public class AuthService {
             throw new BankingException("INVALID_PASSWORD", "Current password does not match.");
         }
 
-        user.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
+        user.setPasswordHash(encodePassword(request.getNewPassword()));
+        sessions.closeAll(username);
         userRepository.save(user);
 
         auditService.log(username, "CHANGE_PASSWORD", "Password successfully changed", ipAddress, "SUCCESS");
@@ -224,16 +196,6 @@ public class AuthService {
             profile.put("firstName", customer.getFirstName());
             profile.put("lastName", customer.getLastName());
             profile.put("fullName", customer.getFirstName() + " " + customer.getLastName());
-            profile.put("panNumber", customer.getPanNumber());
-            profile.put("aadhaarMasked", customer.getAadhaarMasked());
-            profile.put("dateOfBirth", customer.getDateOfBirth());
-            profile.put("gender", customer.getGender());
-            profile.put("address", customer.getAddress());
-            profile.put("city", customer.getCity());
-            profile.put("state", customer.getState());
-            profile.put("postalCode", customer.getPostalCode());
-            profile.put("occupation", customer.getOccupation());
-            profile.put("annualIncome", customer.getAnnualIncome());
             profile.put("kycStatus", customer.getKycStatus());
         }
 
@@ -246,6 +208,13 @@ public class AuthService {
         }
 
         return profile;
+    }
+
+    private String encodePassword(String password) {
+        if (password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72) {
+            throw new BankingException("INVALID_PASSWORD", "Password must be at most 72 UTF-8 bytes.");
+        }
+        return passwordEncoder.encode(password);
     }
 
     private AuthDtos.AuthResponse buildAuthResponse(User user, Customer customer, String accessToken, String refreshToken) {

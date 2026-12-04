@@ -5,11 +5,9 @@ import { useNotification } from '../../context/NotificationContext';
 import {
   Bell,
   LogOut,
-  ShieldCheck,
   User as UserIcon,
   ChevronDown,
   Menu,
-  X,
   CreditCard,
   Building2
 } from 'lucide-react';
@@ -26,8 +24,8 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [accountDropdownOpen, setAccountDropdownOpen] = useState(false);
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     navigate('/login');
   };
 
@@ -46,18 +44,14 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
             </button>
 
             <Link to="/dashboard" className="flex items-center gap-3 group">
-              {/* SBI Blue Circle Logo with Keyhole symbol */}
-              <div className="w-10 h-10 rounded-full bg-sbi-800 flex items-center justify-center relative shadow-md shadow-sbi-800/20 group-hover:scale-105 transition-transform">
-                <div className="w-4 h-4 rounded-full bg-white flex items-center justify-center relative">
-                  <div className="w-1.5 h-3 bg-sbi-800 absolute bottom-0"></div>
-                </div>
-              </div>
+              {/* Brand mark */}
+              <span aria-hidden="true" className="grid h-9 w-9 place-items-center rounded-xl bg-sbi-800 font-bold text-white">A</span>
               <div className="flex flex-col">
                 <span className="font-extrabold text-sbi-900 text-lg leading-tight tracking-tight">
-                  State Bank of India
+                  Alder Banking
                 </span>
                 <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
-                  Enterprise Internet Banking
+                  Banking simulator
                 </span>
               </div>
             </Link>
@@ -112,14 +106,8 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
             </div>
           )}
 
-          {/* Right: Security Badge, Notifications & Profile */}
+          {/* Notifications and profile */}
           <div className="flex items-center gap-2 sm:gap-3">
-            {/* Encryption Indicator */}
-            <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 text-emerald-700 text-xs font-medium rounded-full border border-emerald-200/60">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-              <span>256-Bit SSL</span>
-            </div>
-
             {/* Notification Bell */}
             <Link
               to="/notifications"

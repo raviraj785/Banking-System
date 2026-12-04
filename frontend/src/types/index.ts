@@ -49,7 +49,7 @@ export interface Transaction {
   beneficiaryName?: string;
   sourceBalanceAfter?: number;
   destinationBalanceAfter?: number;
-  isCredit: boolean;
+  credit: boolean;
   createdAt: string;
 }
 
@@ -129,7 +129,7 @@ export interface NotificationItem {
   title: string;
   message: string;
   type: 'TRANSFER' | 'SECURITY' | 'BILL_PAY' | 'ACCOUNT' | 'SYSTEM';
-  isRead: boolean;
+  read: boolean;
   createdAt: string;
 }
 

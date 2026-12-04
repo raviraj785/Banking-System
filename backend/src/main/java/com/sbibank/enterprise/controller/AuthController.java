@@ -1,7 +1,9 @@
 package com.sbibank.enterprise.controller;
 
 import com.sbibank.enterprise.dto.AuthDtos;
+import com.sbibank.enterprise.config.LoginThrottle;
 import com.sbibank.enterprise.service.AuthService;
+import com.sbibank.enterprise.service.AuthSessionService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -18,7 +20,9 @@ public class AuthController {
 
     private final AuthService authService;
 
-    public AuthController(AuthService authService) {
+    private final LoginThrottle throttle;
+    public AuthController(AuthService authService, LoginThrottle throttle) {
+        this.throttle = throttle;
         this.authService = authService;
     }
 
@@ -35,12 +39,19 @@ public class AuthController {
             @Valid @RequestBody AuthDtos.LoginRequest request,
             HttpServletRequest httpRequest) {
         String ip = httpRequest.getRemoteAddr();
+        throttle.check(request.getUsername(), ip);
         return ResponseEntity.ok(authService.login(request, ip));
     }
 
     @PostMapping("/refresh")
-    public ResponseEntity<AuthDtos.AuthResponse> refresh(@Valid @RequestBody AuthDtos.RefreshTokenRequest request) {
+    public ResponseEntity<AuthSessionService.Tokens> refresh(@Valid @RequestBody AuthDtos.RefreshTokenRequest request) {
         return ResponseEntity.ok(authService.refreshToken(request));
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(@RequestHeader("Authorization") String authorization) {
+        authService.logout(authorization);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/me")
