@@ -55,7 +55,7 @@ public class Customer {
     private String annualIncome;
 
     @Column(nullable = false, length = 30)
-    private String kycStatus = "VERIFIED"; // PENDING, VERIFIED, REJECTED
+    private String kycStatus = "PENDING"; // PENDING, VERIFIED, REJECTED
 
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -64,7 +64,7 @@ public class Customer {
     protected void onCreate() {
         createdAt = LocalDateTime.now();
         if (kycStatus == null) {
-            kycStatus = "VERIFIED";
+            kycStatus = "PENDING";
         }
     }
 
@@ -79,7 +79,7 @@ public class Customer {
         this.aadhaarMasked = aadhaarMasked;
         this.city = city;
         this.state = state;
-        this.kycStatus = "VERIFIED";
+        this.kycStatus = "PENDING";
     }
 
     // Getters and Setters

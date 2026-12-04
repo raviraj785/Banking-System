@@ -1,85 +1,38 @@
 server:
-  port: 8080
+  port: ${PORT:8080}
   servlet:
     context-path: /api
-
 spring:
   application:
-    name: sbi-enterprise-banking
-  profiles:
-    active: ${SPRING_PROFILES_ACTIVE:local}
-
+    name: alder-banking-simulator
+  datasource:
+    url: jdbc:h2:mem:alder;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    username: sa
   jpa:
     hibernate:
-      ddl-auto: update
+      ddl-auto: validate
     open-in-view: false
-    show-sql: false
-    properties:
-      hibernate:
-        format_sql: false
-        dialect: ${HIBERNATE_DIALECT:org.hibernate.dialect.H2Dialect}
-
-  cache:
-    type: simple
-
-  kafka:
-    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
-    consumer:
-      group-id: sbi-banking-group
-      auto-offset-reset: earliest
-      properties:
-        spring.json.trusted.packages: "*"
-
-  data:
-    redis:
-      host: ${REDIS_HOST:localhost}
-      port: ${REDIS_PORT:6379}
-      timeout: 2000ms
-
+  h2:
+    console:
+      enabled: false
 jwt:
-  secret: 404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970
-  expirationMs: 900000 # 15 minutes for access token
-  refreshExpirationMs: 604800000 # 7 days for refresh token
-
+  secret: ${JWT_SECRET}
+banking:
+  allowed-origins: ${BANKING_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
 management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        include: health
   endpoint:
     health:
-      show-details: always
-
----
-spring:
-  config:
-    activate:
-      on-profile: local
-  datasource:
-    url: jdbc:h2:file:./data/sbibank_db;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1;AUTO_SERVER=TRUE
-    driver-class-name: org.h2.Driver
-    username: sa
-    password: ""
-  jpa:
-    properties:
-      hibernate:
-        dialect: org.hibernate.dialect.H2Dialect
-  h2:
-    console:
-      enabled: true
-      path: /h2-console
-
+      show-details: never
 ---
 spring:
   config:
     activate:
       on-profile: postgres
   datasource:
-    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:sbibank}
-    driver-class-name: org.postgresql.Driver
-    username: ${DB_USERNAME:postgres}
-    password: ${DB_PASSWORD:postgres}
-  jpa:
-    properties:
-      hibernate:
-        dialect: org.hibernate.dialect.PostgreSQLDialect
+    url: ${DB_JDBC_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}

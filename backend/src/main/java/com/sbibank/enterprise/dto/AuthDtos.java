@@ -1,14 +1,15 @@
 package com.sbibank.enterprise.dto;
 
 import jakarta.validation.constraints.*;
-import java.math.BigDecimal;
-import java.time.LocalDate;
+
+
 import java.util.List;
 
 public class AuthDtos {
 
     public static class LoginRequest {
-        @NotBlank(message = "Username or Customer ID is required")
+        @NotBlank(message = "Username or email is required")
+        @Size(max = 100)
         private String username;
 
         @NotBlank(message = "Password is required")
@@ -30,10 +31,12 @@ public class AuthDtos {
     public static class RegisterRequest {
         @NotBlank(message = "Username is required")
         @Size(min = 3, max = 30, message = "Username must be between 3 and 30 characters")
+        @Pattern(regexp = "[a-zA-Z0-9_.-]+")
         private String username;
 
         @NotBlank(message = "Email is required")
         @Email(message = "Valid email is required")
+        @Size(max = 100)
         private String email;
 
         @NotBlank(message = "Phone number is required")
@@ -41,38 +44,19 @@ public class AuthDtos {
         private String phone;
 
         @NotBlank(message = "Password is required")
-        @Size(min = 8, message = "Password must be at least 8 characters long")
+        @Size(min = 12, max = 72)
         private String password;
 
         @NotBlank(message = "First name is required")
+        @Size(max = 50)
         private String firstName;
 
         @NotBlank(message = "Last name is required")
+        @Size(max = 50)
         private String lastName;
 
-        @NotBlank(message = "PAN number is required")
-        @Pattern(regexp = "[A-Z]{5}[0-9]{4}[A-Z]{1}", message = "Valid PAN format required (e.g. ABCDE1234F)")
-        private String panNumber;
-
-        @NotBlank(message = "Aadhaar number is required")
-        @Pattern(regexp = "^\\d{12}$", message = "12-digit Aadhaar number is required")
-        private String aadhaarNumber;
-
-        private LocalDate dateOfBirth;
-        private String gender;
-        private String address;
-        private String city;
-        private String state;
-        private String postalCode;
-        private String occupation;
-        private String annualIncome;
-
-        @NotNull(message = "Initial deposit is required")
-        @DecimalMin(value = "500.00", message = "Minimum initial deposit is ₹500")
-        private BigDecimal initialDeposit = new BigDecimal("1000.00");
-
-        private String accountType = "SAVINGS"; // SAVINGS, CURRENT
-        private String branchIfsc = "SBIN0001234";
+        @Pattern(regexp = "SAVINGS|CURRENT")
+        private String accountType = "SAVINGS";
 
         public RegisterRequest() {}
 
@@ -95,44 +79,9 @@ public class AuthDtos {
         public String getLastName() { return lastName; }
         public void setLastName(String lastName) { this.lastName = lastName; }
 
-        public String getPanNumber() { return panNumber; }
-        public void setPanNumber(String panNumber) { this.panNumber = panNumber; }
-
-        public String getAadhaarNumber() { return aadhaarNumber; }
-        public void setAadhaarNumber(String aadhaarNumber) { this.aadhaarNumber = aadhaarNumber; }
-
-        public LocalDate getDateOfBirth() { return dateOfBirth; }
-        public void setDateOfBirth(LocalDate dateOfBirth) { this.dateOfBirth = dateOfBirth; }
-
-        public String getGender() { return gender; }
-        public void setGender(String gender) { this.gender = gender; }
-
-        public String getAddress() { return address; }
-        public void setAddress(String address) { this.address = address; }
-
-        public String getCity() { return city; }
-        public void setCity(String city) { this.city = city; }
-
-        public String getState() { return state; }
-        public void setState(String state) { this.state = state; }
-
-        public String getPostalCode() { return postalCode; }
-        public void setPostalCode(String postalCode) { this.postalCode = postalCode; }
-
-        public String getOccupation() { return occupation; }
-        public void setOccupation(String occupation) { this.occupation = occupation; }
-
-        public String getAnnualIncome() { return annualIncome; }
-        public void setAnnualIncome(String annualIncome) { this.annualIncome = annualIncome; }
-
-        public BigDecimal getInitialDeposit() { return initialDeposit; }
-        public void setInitialDeposit(BigDecimal initialDeposit) { this.initialDeposit = initialDeposit; }
-
         public String getAccountType() { return accountType; }
         public void setAccountType(String accountType) { this.accountType = accountType; }
 
-        public String getBranchIfsc() { return branchIfsc; }
-        public void setBranchIfsc(String branchIfsc) { this.branchIfsc = branchIfsc; }
     }
 
     public static class RefreshTokenRequest {
@@ -205,7 +154,7 @@ public class AuthDtos {
         private String currentPassword;
 
         @NotBlank(message = "New password is required")
-        @Size(min = 8, message = "New password must be at least 8 characters long")
+        @Size(min = 12, max = 72)
         private String newPassword;
 
         public ChangePasswordRequest() {}

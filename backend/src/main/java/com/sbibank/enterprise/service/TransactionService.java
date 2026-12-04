@@ -20,10 +20,8 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 import java.util.stream.Collectors;
 
 @Service
@@ -35,9 +33,7 @@ public class TransactionService {
     private final UserRepository userRepository;
     private final AuditService auditService;
     private final NotificationService notificationService;
-    private final BankingEventPublisher eventPublisher;
 
-    private final SecureRandom random = new SecureRandom();
 
     public TransactionService(
             AccountRepository accountRepository,
@@ -45,15 +41,13 @@ public class TransactionService {
             CustomerRepository customerRepository,
             UserRepository userRepository,
             AuditService auditService,
-            NotificationService notificationService,
-            BankingEventPublisher eventPublisher) {
+            NotificationService notificationService) {
         this.accountRepository = accountRepository;
         this.transactionRepository = transactionRepository;
         this.customerRepository = customerRepository;
         this.userRepository = userRepository;
         this.auditService = auditService;
         this.notificationService = notificationService;
-        this.eventPublisher = eventPublisher;
     }
 
     /**
@@ -69,8 +63,8 @@ public class TransactionService {
 
         // 2. Validate Amount
         BigDecimal amount = request.getAmount();
-        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
-            throw new BankingException("INVALID_AMOUNT", "Transfer amount must be greater than zero.");
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0 || amount.stripTrailingZeros().scale() > 2 || amount.precision() - amount.scale() > 13) {
+            throw new BankingException("INVALID_AMOUNT", "Enter a positive amount with at most two decimal places.");
         }
 
         // Prevent transfer to the exact same account
@@ -78,53 +72,20 @@ public class TransactionService {
             throw new BankingException("SAME_ACCOUNT", "Source and destination accounts cannot be identical.");
         }
 
-        // 3. Find source account and check ownership
-        Account sourceAccountPreliminary = accountRepository.findByAccountNumber(request.getSourceAccountNumber())
-                .orElseThrow(() -> new ResourceNotFoundException("Source account not found: " + request.getSourceAccountNumber()));
-
-        if (!sourceAccountPreliminary.getCustomer().getId().equals(customer.getId())) {
-            throw new UnauthorizedOperationException("Unauthorized: You do not have ownership of account " + request.getSourceAccountNumber());
+        if (!"INTERNAL".equals(request.getTransferType())) {
+            throw new BankingException("INTERNAL_ONLY", "Only transfers between simulator accounts are available.");
         }
-
-        // Check source account status
-        if (sourceAccountPreliminary.getStatus() != AccountStatus.ACTIVE) {
-            throw new AccountFrozenException("Source account is " + sourceAccountPreliminary.getStatus() + ". Outgoing transfers are prohibited.");
+        Long sourceId = findAccountId(request.getSourceAccountNumber());
+        Long destinationId = findAccountId(request.getDestinationAccountNumber());
+        Account first = lockedAccount(Math.min(sourceId, destinationId));
+        Account second = lockedAccount(Math.max(sourceId, destinationId));
+        Account sourceAccount = first.getId().equals(sourceId) ? first : second;
+        Account destinationAccount = first.getId().equals(destinationId) ? first : second;
+        if (!sourceAccount.getCustomer().getId().equals(customer.getId())) {
+            throw new UnauthorizedOperationException("You do not own the source account.");
         }
-
-        // Check if destination is internal to our bank
-        Optional<Account> destAccountOpt = accountRepository.findByAccountNumber(request.getDestinationAccountNumber());
-
-        Account sourceAccount;
-        Account destinationAccount = null;
-
-        if (destAccountOpt.isPresent()) {
-            // Internal transfer within this bank:
-            // Acquire locks in deterministic order of primary key IDs to prevent deadlocks!
-            Account destPrelim = destAccountOpt.get();
-
-            if (destPrelim.getStatus() != AccountStatus.ACTIVE) {
-                throw new AccountFrozenException("Destination account is " + destPrelim.getStatus() + ". Incoming transfers cannot be accepted.");
-            }
-
-            Long firstId = Math.min(sourceAccountPreliminary.getId(), destPrelim.getId());
-            Long secondId = Math.max(sourceAccountPreliminary.getId(), destPrelim.getId());
-
-            Account firstLocked = accountRepository.findByIdForUpdate(firstId)
-                    .orElseThrow(() -> new ResourceNotFoundException("Account lock acquisition failed for ID: " + firstId));
-            Account secondLocked = accountRepository.findByIdForUpdate(secondId)
-                    .orElseThrow(() -> new ResourceNotFoundException("Account lock acquisition failed for ID: " + secondId));
-
-            if (firstLocked.getId().equals(sourceAccountPreliminary.getId())) {
-                sourceAccount = firstLocked;
-                destinationAccount = secondLocked;
-            } else {
-                sourceAccount = secondLocked;
-                destinationAccount = firstLocked;
-            }
-        } else {
-            // Interbank transfer (IMPS / NEFT / RTGS to another bank)
-            sourceAccount = accountRepository.findByIdForUpdate(sourceAccountPreliminary.getId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Account lock failed for source account."));
+        if (sourceAccount.getStatus() != AccountStatus.ACTIVE || destinationAccount.getStatus() != AccountStatus.ACTIVE) {
+            throw new AccountFrozenException("Both simulator accounts must be active.");
         }
 
         // 4. Verify sufficient balance
@@ -135,9 +96,11 @@ public class TransactionService {
         }
 
         // 5. Verify daily transfer limits
-        if (amount.compareTo(sourceAccount.getDailyTransferLimit()) > 0) {
+        LocalDateTime day = LocalDateTime.now(java.time.ZoneOffset.UTC).toLocalDate().atStartOfDay();
+        BigDecimal spent = transactionRepository.sumOutgoingTransfers(sourceId, day, day.plusDays(1));
+        if (spent.add(amount).compareTo(sourceAccount.getDailyTransferLimit()) > 0) {
             throw new BankingException("LIMIT_EXCEEDED", String.format(
-                    "Transfer amount ₹%.2f exceeds the daily limit of ₹%.2f",
+                    "Transfer of ₹%.2f would exceed the daily limit of ₹%.2f",
                     amount, sourceAccount.getDailyTransferLimit()));
         }
 
@@ -145,25 +108,10 @@ public class TransactionService {
         sourceAccount.setBalance(sourceAccount.getBalance().subtract(amount));
         accountRepository.save(sourceAccount);
 
-        // 7. Credit receiver if internal
-        if (destinationAccount != null) {
-            destinationAccount.setBalance(destinationAccount.getBalance().add(amount));
-            accountRepository.save(destinationAccount);
-        }
-
-        // 8. Generate unique Transaction ID & UTR
-        String transactionId = "TXN" + System.currentTimeMillis() + (1000 + random.nextInt(9000));
-        String utrNumber = "UTR" + (1000000000L + (long)(random.nextDouble() * 9000000000L));
-
-        // 9. Parse transaction type
-        TransactionType txnType = TransactionType.IMPS;
-        try {
-            if (request.getTransferType() != null) {
-                txnType = TransactionType.valueOf(request.getTransferType().toUpperCase());
-            }
-        } catch (IllegalArgumentException e) {
-            txnType = destinationAccount != null ? TransactionType.INTERNAL : TransactionType.IMPS;
-        }
+        destinationAccount.setBalance(destinationAccount.getBalance().add(amount));
+        String transactionId = java.util.UUID.randomUUID().toString().replace("-", "");
+        String utrNumber = java.util.UUID.randomUUID().toString().replace("-", "");
+        TransactionType txnType = TransactionType.INTERNAL;
 
         // 10. Record Transaction
         Transaction txn = new Transaction();
@@ -179,10 +127,8 @@ public class TransactionService {
                 ? request.getRemarks()
                 : "Transfer to " + (request.getBeneficiaryName() != null ? request.getBeneficiaryName() : request.getDestinationAccountNumber()));
         txn.setSourceBalanceAfter(sourceAccount.getBalance());
-        txn.setDestinationBalanceAfter(destinationAccount != null ? destinationAccount.getBalance() : null);
+        txn.setDestinationBalanceAfter(destinationAccount.getBalance());
         txn.setBeneficiaryName(request.getBeneficiaryName());
-        txn.setExternalAccountNumber(destinationAccount == null ? request.getDestinationAccountNumber() : null);
-        txn.setExternalIfsc(destinationAccount == null ? request.getIfscCode() : null);
 
         txn = transactionRepository.save(txn);
 
@@ -200,7 +146,7 @@ public class TransactionService {
                 NotificationType.TRANSFER
         );
 
-        if (destinationAccount != null && destinationAccount.getCustomer() != null && destinationAccount.getCustomer().getUser() != null) {
+        if (!destinationAccount.getCustomer().getId().equals(customer.getId())) {
             notificationService.createNotification(
                     destinationAccount.getCustomer().getUser(),
                     "Money Received",
@@ -211,7 +157,6 @@ public class TransactionService {
         }
 
         // 13. Publish event to Kafka / Event Publisher
-        eventPublisher.publishEvent("sbi.banking.transfers", transactionId, auditDetails);
 
         return new TransactionDtos.TransferResponse(
                 transactionId,
@@ -226,6 +171,16 @@ public class TransactionService {
         );
     }
 
+    private Long findAccountId(String number) {
+        return accountRepository.findIdByNumber(number)
+                .orElseThrow(() -> new ResourceNotFoundException("Simulator account not found."));
+    }
+
+    private Account lockedAccount(Long id) {
+        return accountRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Simulator account not found."));
+    }
+
     @Transactional(readOnly = true)
     public List<TransactionDtos.TransactionDto> getRecentTransactions(String username, int limit) {
         User user = userRepository.findByUsername(username)
@@ -233,7 +188,7 @@ public class TransactionService {
         Customer customer = customerRepository.findByUser(user)
                 .orElseThrow(() -> new ResourceNotFoundException("Customer profile not found for user: " + username));
 
-        Pageable pageable = PageRequest.of(0, limit, Sort.by(Sort.Direction.DESC, "createdAt"));
+        Pageable pageable = PageRequest.of(0, Math.max(1, Math.min(limit, 100)), Sort.by(Sort.Direction.DESC, "createdAt"));
         return transactionRepository.findByCustomerIdRecent(customer.getId(), pageable).stream()
                 .map(t -> mapToTransactionDto(t, customer.getId()))
                 .collect(Collectors.toList());
@@ -255,7 +210,7 @@ public class TransactionService {
             }
         }
 
-        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
+        Pageable pageable = PageRequest.of(Math.max(0, page), Math.max(1, Math.min(size, 100)), Sort.by(Sort.Direction.DESC, "createdAt"));
         return transactionRepository.findByAccountId(accountId, pageable)
                 .map(t -> mapToTransactionDto(t, account.getCustomer().getId()));
     }
@@ -275,12 +230,12 @@ public class TransactionService {
 
         if (t.getSourceAccount() != null) {
             dto.setSourceAccountNumber(t.getSourceAccount().getAccountNumber());
-            dto.setSourceBalanceAfter(t.getSourceBalanceAfter());
+            if (currentCustomerId != null && t.getSourceAccount().getCustomer().getId().equals(currentCustomerId)) dto.setSourceBalanceAfter(t.getSourceBalanceAfter());
         }
 
         if (t.getDestinationAccount() != null) {
             dto.setDestinationAccountNumber(t.getDestinationAccount().getAccountNumber());
-            dto.setDestinationBalanceAfter(t.getDestinationBalanceAfter());
+            if (currentCustomerId != null && t.getDestinationAccount().getCustomer().getId().equals(currentCustomerId)) dto.setDestinationBalanceAfter(t.getDestinationBalanceAfter());
         } else if (t.getExternalAccountNumber() != null) {
             dto.setDestinationAccountNumber(t.getExternalAccountNumber());
         }

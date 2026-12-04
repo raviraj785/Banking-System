@@ -1,32 +1,7 @@
-# React + TypeScript + Vite
+# Alder Banking frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+React, TypeScript, and Vite frontend for the fictional Alder Banking Simulator. See the [project README](../README.md) for Windows setup, PostgreSQL, Docker Compose, deployment, and known limitations.
 
-Currently, two official plugins are available:
+From this directory, run `npm ci`, then `npm run dev`. Start the Spring Boot API on port 8080. Vite forwards requests to `/api` to the local backend. Run `npm test`, `npm run lint`, and `npm run build` to check the frontend. With the API running, run `npx playwright install chromium` and `npx playwright test` for browser smoke tests.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
-```
-
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+The Docker image serves the production build and forwards `/api/` to the Compose backend service. On Vercel, set `VITE_API_BASE_URL` to the HTTPS backend origin followed by `/api`.

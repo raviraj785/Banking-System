@@ -19,6 +19,8 @@ public interface AccountRepository extends JpaRepository<Account, Long> {
     List<Account> findByCustomer(Customer customer);
     List<Account> findByCustomerId(Long customerId);
     Optional<Account> findByAccountNumber(String accountNumber);
+    @Query("select a.id from Account a where a.accountNumber = :number")
+    Optional<Long> findIdByNumber(@Param("number") String number);
     boolean existsByAccountNumber(String accountNumber);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

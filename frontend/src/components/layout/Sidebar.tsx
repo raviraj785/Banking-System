@@ -27,8 +27,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
   const { user, isCustomer, isEmployee, isAdmin, logout } = useAuth();
   const navigate = useNavigate();
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     navigate('/login');
   };
 
@@ -39,7 +39,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
     { to: '/beneficiaries', label: 'Beneficiaries', icon: Users },
     { to: '/transactions', label: 'Transactions', icon: History },
     { to: '/statements', label: 'Bank Statements', icon: FileText },
-    { to: '/bills', label: 'Bill Payments (BBPS)', icon: Receipt },
+    { to: '/bills', label: 'Bill payments', icon: Receipt },
     { to: '/cards', label: 'Card Management', icon: CreditCard },
     { to: '/notifications', label: 'Notifications', icon: Bell },
     { to: '/profile', label: 'Profile & Security', icon: UserCheck },
@@ -58,23 +58,20 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
       {/* Sidebar Container */}
       <aside
         className={`fixed md:sticky top-0 left-0 z-50 md:z-30 h-screen w-64 bg-slate-900 text-slate-300 flex flex-col border-r border-slate-800 transition-transform duration-300 ease-in-out ${
-          isOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
+          isOpen ? 'translate-x-0' : 'invisible -translate-x-full md:visible md:translate-x-0'
         }`}
       >
         {/* Sidebar Header */}
         <div className="h-16 flex items-center justify-between px-6 border-b border-slate-800 bg-slate-950">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-full bg-sbi-700 flex items-center justify-center relative">
-              <div className="w-3.5 h-3.5 rounded-full bg-white flex items-center justify-center relative">
-                <div className="w-1 h-2 bg-sbi-700 absolute bottom-0"></div>
-              </div>
-            </div>
+            <span aria-hidden="true" className="grid h-9 w-9 place-items-center rounded-xl bg-sbi-800 font-bold text-white">A</span>
             <span className="font-bold text-white text-base tracking-wide">
-              SBI INTERNET
+              Alder Banking
             </span>
           </div>
           <button
             onClick={onClose}
+            aria-label="Close navigation"
             className="md:hidden p-1 rounded-lg text-slate-400 hover:text-white"
           >
             <X className="w-5 h-5" />
@@ -180,7 +177,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             </button>
           </div>
           <div className="text-center text-[10px] text-slate-600">
-            SBI Core Banking Platform v1.0
+            Simulator
           </div>
         </div>
       </aside>

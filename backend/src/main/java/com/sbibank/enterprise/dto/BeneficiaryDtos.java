@@ -19,7 +19,7 @@ public class BeneficiaryDtos {
         private String confirmAccountNumber;
 
         @NotBlank(message = "IFSC code is required")
-        @Pattern(regexp = "^[A-Z]{4}0[A-Z0-9]{6}$", message = "Valid Indian bank IFSC code required (e.g. SBIN0001234)")
+        @Pattern(regexp = "^[A-Z]{4}0[A-Z0-9]{6}$", message = "Valid Indian bank IFSC code required (e.g. ALDR0000001)")
         private String ifscCode;
 
         @NotBlank(message = "Bank name is required")

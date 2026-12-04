@@ -1,5 +1,6 @@
 import axios from 'axios';
-import {
+import type {
+  User,
   Account,
   AccountSummary,
   AdminDashboardStats,
@@ -12,67 +13,64 @@ import {
   Transaction
 } from '../types';
 
-const api = axios.create({
-  baseURL: '/api',
-  headers: {
-    'Content-Type': 'application/json',
-  },
+type Tokens = { accessToken: string; refreshToken: string };
+const config = { baseURL: import.meta.env.VITE_API_BASE_URL || '/api', timeout: 20000 };
+const publicApi = axios.create(config);
+const api = axios.create(config);
+let session: Tokens | null = null;
+let refresh: Promise<Tokens> | null = null;
+
+export function errorMessage(error: unknown): string {
+  if (!axios.isAxiosError(error)) return error instanceof Error ? error.message : 'The operation failed.';
+  if (error.response?.status === 401) return 'Sign-in details or session expired. Please sign in.';
+  if (error.response?.status === 429) return 'Too many attempts. Try again in a minute.';
+  const data = error.response?.data;
+  return data?.validationErrors ? Object.values(data.validationErrors).join(' ') :
+    data?.message || 'The request could not be completed. Try again.';
+}
+
+export function clearSession() {
+  session = null;
+  refresh = null;
+  window.dispatchEvent(new Event('alder:session-ended'));
+}
+
+export async function startSession(path: 'login' | 'register', data: object) {
+  session = (await publicApi.post<Tokens>('/auth/' + path, data)).data;
+}
+
+api.interceptors.request.use(config => {
+  if (session) config.headers.set('Authorization', 'Bearer ' + session.accessToken);
+  return config;
 });
 
-// Attach JWT access token
-api.interceptors.request.use(
-  (config) => {
-    const token = localStorage.getItem('sbi_access_token');
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
-    return config;
-  },
-  (error) => Promise.reject(error)
-);
-
-// Auto-refresh token on 401
-api.interceptors.response.use(
-  (response) => response,
-  async (error) => {
-    const originalRequest = error.config;
-    if (error.response?.status === 401 && !originalRequest._retry) {
-      originalRequest._retry = true;
-      const refreshToken = localStorage.getItem('sbi_refresh_token');
-      if (refreshToken) {
-        try {
-          const res = await axios.post('/api/auth/refresh', { refreshToken });
-          const newAccessToken = res.data.accessToken;
-          localStorage.setItem('sbi_access_token', newAccessToken);
-          originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
-          return api(originalRequest);
-        } catch (refreshErr) {
-          localStorage.removeItem('sbi_access_token');
-          localStorage.removeItem('sbi_refresh_token');
-          localStorage.removeItem('sbi_user');
-          if (window.location.pathname !== '/login') {
-            window.location.href = '/login';
-          }
-        }
-      } else {
-        if (window.location.pathname !== '/login') {
-          window.location.href = '/login';
-        }
-      }
-    }
-    return Promise.reject(error);
+api.interceptors.response.use(response => response, async error => {
+  const request = error.config;
+  if (error.response?.status !== 401 || !session || !request || request.retried) throw error;
+  request.retried = true;
+  if (request.headers.get('Authorization') !== 'Bearer ' + session.accessToken) return api(request);
+  const current = session;
+  if (!refresh) {
+    refresh = publicApi.post<Tokens>('/auth/refresh', { refreshToken: current.refreshToken })
+      .then(({ data }) => {
+        if (session !== current) throw new Error('Session ended');
+        session = data;
+        return data;
+      }).catch(error => {
+        if (session === current) clearSession();
+        throw error;
+      });
   }
-);
+  const pending = refresh;
+  try {
+    await pending;
+    return api(request);
+  } finally {
+    if (refresh === pending) refresh = null;
+  }
+});
 
-// Currency Formatter for Indian Rupee
-export const formatINR = (amount: number | undefined | null): string => {
-  if (amount === undefined || amount === null) return '₹0.00';
-  return new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: 'INR',
-    maximumFractionDigits: 2,
-  }).format(amount);
-};
+export { formatINR } from './currency';
 
 // API Services
 export const bankingApi = {
@@ -90,7 +88,7 @@ export const bankingApi = {
     beneficiaryName?: string;
     ifscCode?: string;
     remarks?: string;
-  }) => api.post('/transactions/transfer', data),
+  }, key: string) => api.post('/transactions/transfer', data, { headers: { 'Idempotency-Key': key } }),
 
   // Transactions
   getRecentTransactions: (limit = 10) =>
@@ -122,7 +120,7 @@ export const bankingApi = {
     consumerNumber: string;
     amount: number;
     remarks?: string;
-  }) => api.post<BillPayment>('/bills/pay', data),
+  }, key: string) => api.post<BillPayment>('/bills/pay', data, { headers: { 'Idempotency-Key': key } }),
   getMyBillPayments: () => api.get<BillPayment[]>('/bills/my-history'),
   getBillCategories: () => api.get<string[]>('/bills/categories'),
 
@@ -155,8 +153,9 @@ export const bankingApi = {
   markNotificationRead: (id: number) => api.patch(`/notifications/${id}/read`),
   markAllNotificationsRead: () => api.post('/notifications/read-all'),
 
+  logout: () => api.post('/auth/logout'),
   // Profile
-  getProfile: () => api.get('/auth/me'),
+  getProfile: () => api.get<User & { kycStatus?: string }>('/auth/me'),
   changePassword: (data: { currentPassword: string; newPassword: string }) =>
     api.post('/auth/change-password', data),
 
@@ -177,7 +176,7 @@ export const bankingApi = {
     ),
 
   // Employee
-  getPendingKyc: () => api.get<any[]>('/employees/kyc/pending'),
+  getPendingKyc: () => api.get<{ id: number; customerId: string; firstName: string; lastName: string }[]>('/employees/kyc/pending'),
   verifyKyc: (id: number, data: { status: string; remarks?: string }) =>
     api.post(`/employees/kyc/${id}/verify`, data),
   processCash: (data: { accountNumber: string; amount: number; type: string; remarks?: string }) =>

@@ -16,11 +16,12 @@ public class TransactionDtos {
         private String destinationAccountNumber;
 
         @NotNull(message = "Transfer amount is required")
-        @DecimalMin(value = "1.00", message = "Minimum transfer amount is ₹1.00")
+        @DecimalMin(value = "0.01", message = "Minimum transfer amount is ₹0.01")
+        @jakarta.validation.constraints.Digits(integer = 13, fraction = 2)
         private BigDecimal amount;
 
         @NotBlank(message = "Transfer type is required")
-        private String transferType = "IMPS"; // IMPS, NEFT, RTGS, INTERNAL
+        private String transferType = "INTERNAL";
 
         private String beneficiaryName;
         private String ifscCode;
@@ -57,6 +58,7 @@ public class TransactionDtos {
     public static class TransferResponse {
         private String transactionId;
         private String referenceNumber; // UTR
+        @jakarta.validation.constraints.Digits(integer = 13, fraction = 2)
         private BigDecimal amount;
         private String status;
         private LocalDateTime timestamp;
@@ -111,6 +113,7 @@ public class TransactionDtos {
         private Long id;
         private String transactionId;
         private String referenceNumber;
+        @jakarta.validation.constraints.Digits(integer = 13, fraction = 2)
         private BigDecimal amount;
         private String type;
         private String category;

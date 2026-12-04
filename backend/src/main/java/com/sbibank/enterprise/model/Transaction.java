@@ -73,7 +73,7 @@ public class Transaction {
 
     @PrePersist
     protected void onCreate() {
-        createdAt = LocalDateTime.now();
+        createdAt = LocalDateTime.now(java.time.ZoneOffset.UTC);
         if (category == null) category = TransactionCategory.TRANSFER;
         if (status == null) status = TransactionStatus.SUCCESS;
     }

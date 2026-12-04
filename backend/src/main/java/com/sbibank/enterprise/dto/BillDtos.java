@@ -23,6 +23,7 @@ public class BillDtos {
 
         @NotNull(message = "Bill amount is required")
         @DecimalMin(value = "10.00", message = "Minimum payment is ₹10.00")
+        @jakarta.validation.constraints.Digits(integer = 13, fraction = 2)
         private BigDecimal amount;
 
         private String remarks;
@@ -53,6 +54,7 @@ public class BillDtos {
         private String category;
         private String billerName;
         private String consumerNumber;
+        @jakarta.validation.constraints.Digits(integer = 13, fraction = 2)
         private BigDecimal amount;
         private String status;
         private String referenceId;

@@ -33,7 +33,7 @@ public class StatementController {
         StatementDtos.StatementResponse statement = statementService.generateStatement(request, userDetails.getUsername());
         byte[] pdfBytes = statementService.generatePdfStatement(statement);
 
-        String filename = "SBI_Statement_" + statement.getAccountNumber() + ".pdf";
+        String filename = "Alder_Simulation_Statement_" + statement.getAccountNumber() + ".pdf";
 
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
@@ -48,7 +48,7 @@ public class StatementController {
         StatementDtos.StatementResponse statement = statementService.generateStatement(request, userDetails.getUsername());
         String csvContent = statementService.generateCsvStatement(statement);
 
-        String filename = "SBI_Statement_" + statement.getAccountNumber() + ".csv";
+        String filename = "Alder_Simulation_Statement_" + statement.getAccountNumber() + ".csv";
 
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")

@@ -14,7 +14,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.security.SecureRandom;
 import java.util.List;
 
 @Service
@@ -26,7 +25,6 @@ public class EmployeeService {
     private final AuditService auditService;
     private final NotificationService notificationService;
 
-    private final SecureRandom random = new SecureRandom();
 
     public EmployeeService(
             CustomerRepository customerRepository,
@@ -48,10 +46,13 @@ public class EmployeeService {
 
     @Transactional
     public Customer updateKycStatus(Long customerId, EmployeeDtos.KycVerificationRequest request, String employeeUsername, String ipAddress) {
-        Customer customer = customerRepository.findById(customerId)
+        Customer customer = customerRepository.findForKycUpdate(customerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Customer not found: " + customerId));
 
-        customer.setKycStatus(request.getStatus().toUpperCase());
+        if (!"PENDING".equals(customer.getKycStatus())) {
+            throw new BankingException("KYC_DECIDED", "This application has already been reviewed.");
+        }
+        customer.setKycStatus(request.getStatus());
         customer = customerRepository.save(customer);
 
         auditService.log(employeeUsername, "KYC_UPDATE", "Customer " + customer.getCustomerId() + " KYC status set to " + request.getStatus(), ipAddress, "SUCCESS");
@@ -77,8 +78,8 @@ public class EmployeeService {
         }
 
         boolean isDeposit = "DEPOSIT".equalsIgnoreCase(request.getType());
-        String transactionId = "TXN" + System.currentTimeMillis() + (1000 + random.nextInt(9000));
-        String utrNumber = "UTR" + (1000000000L + (long)(random.nextDouble() * 9000000000L));
+        String transactionId = java.util.UUID.randomUUID().toString().replace("-", "");
+        String utrNumber = java.util.UUID.randomUUID().toString().replace("-", "");
 
         Transaction txn = new Transaction();
         txn.setTransactionId(transactionId);

@@ -1,9 +1,9 @@
-import React, { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useNotification } from '../context/NotificationContext';
 import { bankingApi, formatINR } from '../services/api';
-import { Account, AccountSummary, Transaction } from '../types';
+import type { AccountSummary, Transaction } from '../types';
 import {
   Wallet,
   ArrowUpRight,
@@ -17,39 +17,24 @@ import {
   Check,
   Eye,
   EyeOff,
-  ShieldCheck,
-  TrendingUp,
   RefreshCw,
-  PlusCircle,
-  Building2
 } from 'lucide-react';
-import {
-  AreaChart,
-  Area,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  Cell
-} from 'recharts';
 import { Badge } from '../components/common/Badge';
 
 export const Dashboard: React.FC = () => {
-  const { user, accounts, selectedAccount, setSelectedAccount, refreshAccounts } = useAuth();
+  const { user, accounts, selectedAccount, refreshAccounts } = useAuth();
   const { showToast } = useNotification();
-  const navigate = useNavigate();
 
   const [summary, setSummary] = useState<AccountSummary | null>(null);
   const [recentTxns, setRecentTxns] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [copiedAcc, setCopiedAcc] = useState(false);
   const [showBalance, setShowBalance] = useState(true);
 
-  const loadDashboardData = async () => {
+  const loadDashboardData = useCallback(async () => {
     setLoading(true);
+    setFailed(false);
     try {
       const [sumRes, txnsRes] = await Promise.all([
         bankingApi.getAccountSummary(),
@@ -57,16 +42,16 @@ export const Dashboard: React.FC = () => {
       ]);
       setSummary(sumRes.data);
       setRecentTxns(txnsRes.data);
-    } catch (err) {
-      console.error('Failed to load dashboard data', err);
+    } catch {
+      setFailed(true);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    loadDashboardData();
-  }, []);
+    void Promise.resolve().then(loadDashboardData);
+  }, [loadDashboardData]);
 
   const handleCopyAccount = (accNo: string) => {
     navigator.clipboard.writeText(accNo);
@@ -75,26 +60,10 @@ export const Dashboard: React.FC = () => {
     setTimeout(() => setCopiedAcc(false), 2000);
   };
 
-  // Mock chart data for dynamic cash flow visualization
-  const cashFlowData = [
-    { month: 'Apr', inflow: 140000, outflow: 42000 },
-    { month: 'May', inflow: 145000, outflow: 58000 },
-    { month: 'Jun', inflow: 145000, outflow: 39000 },
-    { month: 'Jul', inflow: 150000, outflow: 48000 },
-    { month: 'Aug', inflow: 150000, outflow: summary?.monthlyOutflow ? summary.monthlyOutflow : 41000 },
-    { month: 'Sep', inflow: summary?.monthlyInflow ? summary.monthlyInflow : 150000, outflow: 24829 },
-  ];
-
-  const categoryData = [
-    { category: 'Utilities', amount: 3629, color: '#0284c7' },
-    { category: 'Transfers', amount: 20000, color: '#d97706' },
-    { category: 'Investments', amount: 15000, color: '#059669' },
-    { category: 'Groceries', amount: 8400, color: '#8b5cf6' },
-    { category: 'Dining', amount: 4200, color: '#ec4899' },
-  ];
-
   const activeAcc = selectedAccount || (accounts.length > 0 ? accounts[0] : null);
 
+  if (loading) return <p role="status">Loading dashboard…</p>;
+  if (failed) return <p role="alert">The dashboard could not load. <button className="underline" onClick={loadDashboardData}>Try again</button></p>;
   return (
     <div className="space-y-6 pb-12 animate-fadeIn">
       {/* Welcome Banner */}
@@ -110,21 +79,21 @@ export const Dashboard: React.FC = () => {
                 Internet Banking Portal
               </span>
               <span className="text-xs text-slate-300 font-medium">
-                CIF: {user?.customerId || 'CIF48291048'}
+                CIF: {user?.customerId}
               </span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
               Welcome back, {user?.fullName || user?.username}!
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-xl">
-              State Bank of India Corporate Core Banking • 24x7 IMPS, NEFT, RTGS & BBPS Services Active.
+              Your simulated accounts, balances, and recent activity.
             </p>
           </div>
 
           {/* Quick Balance Preview Card */}
           <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4 sm:p-5 border border-white/15 min-w-[260px]">
             <div className="flex items-center justify-between text-xs text-slate-300 mb-1">
-              <span>Total Liquid Assets</span>
+              <span>Total balance</span>
               <button
                 onClick={() => setShowBalance(!showBalance)}
                 className="text-slate-300 hover:text-white"
@@ -138,7 +107,7 @@ export const Dashboard: React.FC = () => {
             </div>
             <div className="text-[11px] text-emerald-300 font-medium mt-1 flex items-center gap-1">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-              Across {accounts.length} Active Accounts
+              Across {accounts.length} {accounts.length === 1 ? "account" : "accounts"}
             </div>
           </div>
         </div>
@@ -181,7 +150,7 @@ export const Dashboard: React.FC = () => {
               <div className="flex items-center justify-between mb-6">
                 <div>
                   <span className="text-[10px] uppercase font-bold tracking-widest text-amber-400">
-                    State Bank of India
+                    Alder Banking
                   </span>
                   <p className="text-sm font-semibold text-slate-200">{activeAcc.accountType} Deposit</p>
                 </div>
@@ -230,9 +199,9 @@ export const Dashboard: React.FC = () => {
         <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-card flex flex-col justify-between">
           <div>
             <h2 className="text-base font-bold text-slate-900 mb-1">Quick Actions</h2>
-            <p className="text-xs text-slate-500 mb-4">Instant payment & banking services</p>
 
-            <div className="grid grid-cols-2 gap-2.5">
+
+            <div className="mt-4 grid grid-cols-2 gap-2.5">
               <Link
                 to="/transfer"
                 className="p-3.5 rounded-2xl bg-sbi-50 hover:bg-sbi-100 text-sbi-900 border border-sbi-200/60 flex flex-col items-center text-center gap-2 transition-all hover:scale-[1.02]"
@@ -260,7 +229,7 @@ export const Dashboard: React.FC = () => {
                 <div className="p-2 rounded-xl bg-emerald-600 text-white">
                   <Receipt className="w-4 h-4" />
                 </div>
-                <span className="text-xs font-bold leading-tight">Pay Bills (BBPS)</span>
+                <span className="text-xs font-bold leading-tight">Simulate bill payment</span>
               </Link>
 
               <Link
@@ -286,86 +255,6 @@ export const Dashboard: React.FC = () => {
               </div>
               <ArrowUpRight className="w-4 h-4 text-slate-400" />
             </Link>
-          </div>
-        </div>
-      </div>
-
-      {/* Financial Charts Section */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Cash Inflow vs Outflow Trend (Area Chart) */}
-        <div className="lg:col-span-2 bg-white rounded-3xl p-6 border border-slate-200/80 shadow-card">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h2 className="text-base font-bold text-slate-900">Cash Flow Activity</h2>
-              <p className="text-xs text-slate-500">6-Month Monthly Inflow vs Outflow trends</p>
-            </div>
-            <div className="flex items-center gap-4 text-xs font-semibold">
-              <div className="flex items-center gap-1.5 text-emerald-600">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-                <span>Credits (Inflow)</span>
-              </div>
-              <div className="flex items-center gap-1.5 text-rose-600">
-                <span className="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
-                <span>Debits (Outflow)</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={cashFlowData}>
-                <defs>
-                  <linearGradient id="colorInflow" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#10b981" stopOpacity={0.4} />
-                    <stop offset="95%" stopColor="#10b981" stopOpacity={0.0} />
-                  </linearGradient>
-                  <linearGradient id="colorOutflow" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#f43f5e" stopOpacity={0.3} />
-                    <stop offset="95%" stopColor="#f43f5e" stopOpacity={0.0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                <XAxis dataKey="month" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#64748b' }} />
-                <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#64748b' }} tickFormatter={(v) => `₹${v / 1000}k`} />
-                <Tooltip
-                  formatter={(value: any) => [formatINR(Number(value)), '']}
-                  contentStyle={{ backgroundColor: '#0f172a', borderRadius: '12px', color: '#fff', fontSize: '12px', border: 'none' }}
-                />
-                <Area type="monotone" dataKey="inflow" stroke="#10b981" strokeWidth={2.5} fillOpacity={1} fill="url(#colorInflow)" name="Inflow" />
-                <Area type="monotone" dataKey="outflow" stroke="#f43f5e" strokeWidth={2} fillOpacity={1} fill="url(#colorOutflow)" name="Outflow" />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* Spending by Category (Bar Chart) */}
-        <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-card flex flex-col justify-between">
-          <div>
-            <h2 className="text-base font-bold text-slate-900 mb-1">Expenditure Breakdown</h2>
-            <p className="text-xs text-slate-500 mb-4">Category distribution for current cycle</p>
-
-            <div className="h-56 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={categoryData} layout="vertical" margin={{ left: 10, right: 10 }}>
-                  <XAxis type="number" hide />
-                  <YAxis dataKey="category" type="category" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#475569', fontWeight: 600 }} />
-                  <Tooltip
-                    formatter={(v: any) => [formatINR(Number(v)), 'Spent']}
-                    contentStyle={{ backgroundColor: '#0f172a', borderRadius: '12px', color: '#fff', fontSize: '12px', border: 'none' }}
-                  />
-                  <Bar dataKey="amount" radius={[0, 8, 8, 0]}>
-                    {categoryData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.color} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-
-          <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-            <span>Highest Expense</span>
-            <span className="font-bold text-slate-800">Transfers (₹20,000)</span>
           </div>
         </div>
       </div>
@@ -409,10 +298,10 @@ export const Dashboard: React.FC = () => {
                     <td className="py-3.5 pl-2">
                       <div
                         className={`w-8 h-8 rounded-xl flex items-center justify-center ${
-                          t.isCredit ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'
+                          t.credit ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'
                         }`}
                       >
-                        {t.isCredit ? <ArrowDownLeft className="w-4 h-4" /> : <ArrowUpRight className="w-4 h-4" />}
+                        {t.credit ? <ArrowDownLeft className="w-4 h-4" /> : <ArrowUpRight className="w-4 h-4" />}
                       </div>
                     </td>
                     <td className="py-3.5">
@@ -432,8 +321,8 @@ export const Dashboard: React.FC = () => {
                         minute: '2-digit',
                       })}
                     </td>
-                    <td className={`py-3.5 text-right font-bold text-sm ${t.isCredit ? 'text-emerald-600' : 'text-rose-600'}`}>
-                      {t.isCredit ? '+' : '-'}{formatINR(t.amount)}
+                    <td className={`py-3.5 text-right font-bold text-sm ${t.credit ? 'text-emerald-600' : 'text-rose-600'}`}>
+                      {t.credit ? '+' : '-'}{formatINR(t.amount)}
                     </td>
                     <td className="py-3.5 pr-2 text-right">
                       <Badge status={t.status} />

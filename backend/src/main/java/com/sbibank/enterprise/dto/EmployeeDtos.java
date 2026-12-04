@@ -13,6 +13,7 @@ public class EmployeeDtos {
 
         @NotNull(message = "Amount is required")
         @DecimalMin(value = "100.00", message = "Minimum cash transaction is ₹100.00")
+        @jakarta.validation.constraints.Digits(integer = 13, fraction = 2)
         private BigDecimal amount;
 
         @NotBlank(message = "Transaction type is required (DEPOSIT or WITHDRAWAL)")
@@ -35,9 +36,12 @@ public class EmployeeDtos {
         public void setRemarks(String remarks) { this.remarks = remarks; }
     }
 
+    public record KycApplication(Long id, String customerId, String firstName, String lastName, String kycStatus) {}
+
     public static class KycVerificationRequest {
         @NotBlank(message = "KYC status is required (VERIFIED or REJECTED)")
-        private String status; // VERIFIED, REJECTED
+        @jakarta.validation.constraints.Pattern(regexp = "VERIFIED|REJECTED")
+        private String status;
 
         private String remarks;
 

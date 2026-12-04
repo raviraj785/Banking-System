@@ -3,6 +3,7 @@ package com.sbibank.enterprise.controller;
 import com.sbibank.enterprise.dto.BillDtos;
 import com.sbibank.enterprise.model.BillCategory;
 import com.sbibank.enterprise.service.BillPaymentService;
+import com.sbibank.enterprise.service.FinancialRequests;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -21,17 +22,21 @@ public class BillPaymentController {
 
     private final BillPaymentService billPaymentService;
 
-    public BillPaymentController(BillPaymentService billPaymentService) {
+    private final FinancialRequests financialRequests;
+    public BillPaymentController(FinancialRequests financialRequests, BillPaymentService billPaymentService) {
+        this.financialRequests = financialRequests;
         this.billPaymentService = billPaymentService;
     }
 
     @PostMapping("/pay")
     public ResponseEntity<BillDtos.BillPaymentDto> payBill(
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
             @Valid @RequestBody BillDtos.BillPaymentRequest request,
             @AuthenticationPrincipal UserDetails userDetails,
             HttpServletRequest httpRequest) {
         return new ResponseEntity<>(
-                billPaymentService.payBill(request, userDetails.getUsername(), httpRequest.getRemoteAddr()),
+                financialRequests.execute(userDetails.getUsername(), "bill", key, request, BillDtos.BillPaymentDto.class,
+                () -> billPaymentService.payBill(request, userDetails.getUsername(), httpRequest.getRemoteAddr())),
                 HttpStatus.CREATED
         );
     }

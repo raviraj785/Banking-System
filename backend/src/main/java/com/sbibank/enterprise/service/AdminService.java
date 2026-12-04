@@ -92,12 +92,6 @@ public class AdminService {
             map.put("id", c.getId());
             map.put("customerId", c.getCustomerId());
             map.put("name", c.getFirstName() + " " + c.getLastName());
-            map.put("email", c.getUser().getEmail());
-            map.put("phone", c.getUser().getPhone());
-            map.put("pan", c.getPanNumber());
-            map.put("aadhaar", c.getAadhaarMasked());
-            map.put("city", c.getCity());
-            map.put("state", c.getState());
             map.put("kycStatus", c.getKycStatus());
             map.put("createdAt", c.getCreatedAt());
 
@@ -121,7 +115,7 @@ public class AdminService {
 
     @Transactional
     public AccountDtos.AccountDto freezeAccount(Long accountId, String reason, String adminUsername, String ipAddress) {
-        Account account = accountRepository.findById(accountId)
+        Account account = accountRepository.findByIdForUpdate(accountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Account not found: " + accountId));
 
         account.setStatus(AccountStatus.FROZEN);
@@ -137,7 +131,7 @@ public class AdminService {
 
     @Transactional
     public AccountDtos.AccountDto unfreezeAccount(Long accountId, String adminUsername, String ipAddress) {
-        Account account = accountRepository.findById(accountId)
+        Account account = accountRepository.findByIdForUpdate(accountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Account not found: " + accountId));
 
         account.setStatus(AccountStatus.ACTIVE);
